@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 inline thread_local fz_context *current_context = nullptr;
 inline void bind_current_context(fz_context *to) {
@@ -49,13 +50,19 @@ struct FzOwnedResource {
     virtual ~FzOwnedResource() = default;
 };
 
+struct PdfText;
+
 template <class T, void (*Drop)(fz_context *, T *), FzBinding bound_to>
 class FzOwned : public FzOwnedResource {
+    friend class AttachedAllocator;
+    friend class Attached;
+    friend std::vector<PdfText> extract_text(fz_context *, fz_page *, uint32_t);
+    template <class>
+    friend class KeptResource;
+
   public:
     using element_type = T;
 
-    FzOwned() noexcept = default;
-    FzOwned(T *owned) noexcept : owned(owned) {}
     ~FzOwned() {
         reset();
     }
@@ -73,6 +80,22 @@ class FzOwned : public FzOwnedResource {
         return *this;
     }
 
+    T *get() const noexcept {
+        return owned;
+    }
+
+    explicit operator bool() const noexcept {
+        return owned != nullptr;
+    }
+
+    [[nodiscard]]
+    T *release() noexcept {
+        return std::exchange(owned, nullptr);
+    }
+
+  private:
+    FzOwned() noexcept = default;
+    FzOwned(T *owned) noexcept : owned(owned) {}
     // The passed in ctx is a clone of [current_context] created on the rust end when either classify or extract are called.
     template <class New, class... Args>
     static FzOwned make(fz_context *ctx, New new_fn, Args &&...args) {
@@ -89,19 +112,6 @@ class FzOwned : public FzOwnedResource {
         return FzOwned{fz_call(ctx, new_fn, std::forward<Args>(args)...)};
     }
 
-    T *get() const noexcept {
-        return owned;
-    }
-
-    explicit operator bool() const noexcept {
-        return owned != nullptr;
-    }
-
-    [[nodiscard]]
-    T *release() noexcept {
-        return std::exchange(owned, nullptr);
-    }
-
     void reset() {
         if (owned) {
             if (!current_context) {
@@ -113,16 +123,25 @@ class FzOwned : public FzOwnedResource {
         owned = nullptr;
     }
 
-  private:
     T *owned = nullptr;
 };
 
+/// A resource which is ContextBound, or in other terms implements Send.
 template <class T>
 class KeptResource {
     static_assert(fz_binding_v<typename T::element_type> == FzBinding::Context, "KeptResource<T> only holds context-bound MuPDF objects, not document-bound objects.");
 
   public:
-    explicit KeptResource(T owned) : owned(std::move(owned)) {}
+    KeptResource(T owned) : owned(std::move(owned)) {}
+    KeptResource() noexcept = default;
+
+    typename T::element_type* get() const noexcept {
+        return owned.get();
+    }
+
+    explicit operator bool() const noexcept {
+        return static_cast<bool>(owned);
+    }
 
   private:
     T owned;
