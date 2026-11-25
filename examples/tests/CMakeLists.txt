@@ -41,7 +41,7 @@ target_link_libraries(classifier_tests PRIVATE
 target_include_directories(classifier_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/.. # chapter.hpp, diagram.hpp, table.hpp, object.hpp
     ${CLASSIFIER_INCLUDE_DIR} # shared/result.h (build-time generated)
-    ${CMAKE_INSTALL_PREFIX}/include # shared/result.h (install-time copy)
+    # Not ${CMAKE_INSTALL_PREFIX}/include: its stale lib headers would shadow the source ones.
 )
 
 include(GoogleTest)

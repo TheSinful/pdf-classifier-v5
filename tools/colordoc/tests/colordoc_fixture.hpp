@@ -13,7 +13,7 @@
 #include <fstream>
 #include <gtest/gtest.h>
 #include <mupdf/fitz.h>
-#include <pdf_classifier_lib/wrappers.hpp>
+#include <pdf_classifier_lib/object.hpp>
 #include <nlohmann/json.hpp>
 #include <shared/result.h>
 #include <string>
@@ -115,6 +115,20 @@ protected:
       return ::testing::AssertionSuccess();
     }
     return ::testing::AssertionFailure() << "expected a failure but the classifier accepted the page";
+  }
+
+  static ::testing::AssertionResult is_ok(const ClassificationResult& res) {
+    if (res.is_ok()) {
+      return ::testing::AssertionSuccess();
+    }
+    return ::testing::AssertionFailure() << res.failure();
+  }
+
+  static ::testing::AssertionResult is_fail(const ClassificationResult& res) {
+    if (!res.is_ok()) {
+      return ::testing::AssertionSuccess();
+    }
+    return ::testing::AssertionFailure() << "expected a failure but the page was accepted";
   }
 
   /// Consumes an extraction Result, copying its JSON payload out before the
