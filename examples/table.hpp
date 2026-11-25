@@ -79,7 +79,7 @@ public:
   ClassificationResult evaluate_capability_failures(const std::vector<CapabilityFailure>& failures) override;
 
   ClassificationResult valid_page_bounds();
-  std::vector<TableCellKind> extract_cells();
+  std::vector<TableCellKind> extract_cells(const fz_stext_page* raw_page);
 
 private:
   void calc_page_scope();
@@ -92,14 +92,13 @@ private:
   bool is_vertical_line_filled(int x, int start_y, int end_y);
   bool is_white_pixel(unsigned char* pixel);
   bool row_has_content(int y, int start_x, int end_x);
-  std::string extract_text_from_cell(const TableDataCell& cell) const;
+  std::string extract_text_from_cell(const TableDataCell& cell, const fz_stext_page* raw_page) const;
   std::string remove_all_whitespace(std::string& str);
   std::string trim_whitespace(const std::string& str);
   std::string remove_first_and_last_whitespace(std::string& extracted_text);
   fz_rect scale_rect(fz_rect original, float factor);
 
-  FzPixmap pixmap;
-  FzSTextPage stext; 
+  KeptResource<FzPixmap> pixmap;
   fz_rect page_scoped_bounds;
   fz_rect page_bounds;
   unsigned char* samples;
