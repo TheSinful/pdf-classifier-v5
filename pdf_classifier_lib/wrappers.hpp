@@ -59,6 +59,8 @@ class FzOwned : public FzOwnedResource {
     friend std::vector<PdfText> extract_text(fz_context *, fz_page *, uint32_t);
     template <class>
     friend class KeptResource;
+    // Tests only: defined in tests/fz_owned_test_access.hpp, never in the library.
+    friend struct FzOwnedTestAccess;
 
   public:
     using element_type = T;

@@ -1,5 +1,6 @@
 #include "../string_utils.hpp"
 #include "../generated/fz_wrappers.hpp"
+#include "fz_owned_test_access.hpp"
 #include "pdf_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -171,7 +172,7 @@ class StringUtilsPdf : public PdfFixture
 
 TEST_F(StringUtilsPdf, ExtractTextReturnsRunsForATextPage)
 {
-    FzPage page = FzPage::make(ctx, fz_load_page, doc, TEXT_PAGE);
+    FzPage page = FzOwnedTestAccess::make<FzPage>(ctx, fz_load_page, doc, TEXT_PAGE);
 
     const std::vector<PdfText> runs = extract_text(ctx, page.get(), TEXT_PAGE);
 
@@ -193,7 +194,7 @@ TEST_F(StringUtilsPdf, ExtractTextRejectsNullPage)
 // every time, including on the error path.
 TEST_F(StringUtilsPdf, ExtractTextIsRepeatable)
 {
-    FzPage page = FzPage::make(ctx, fz_load_page, doc, TEXT_PAGE);
+    FzPage page = FzOwnedTestAccess::make<FzPage>(ctx, fz_load_page, doc, TEXT_PAGE);
 
     const size_t first = extract_text(ctx, page.get(), TEXT_PAGE).size();
 
@@ -203,7 +204,7 @@ TEST_F(StringUtilsPdf, ExtractTextIsRepeatable)
 
 TEST_F(StringUtilsPdf, CompressTextOverRealPageIsNonEmpty)
 {
-    FzPage page = FzPage::make(ctx, fz_load_page, doc, TEXT_PAGE);
+    FzPage page = FzOwnedTestAccess::make<FzPage>(ctx, fz_load_page, doc, TEXT_PAGE);
 
     const std::string flat = compress_text(extract_text(ctx, page.get(), TEXT_PAGE));
 
@@ -212,7 +213,7 @@ TEST_F(StringUtilsPdf, CompressTextOverRealPageIsNonEmpty)
 
 TEST_F(StringUtilsPdf, HasImageAnswersWithoutThrowing)
 {
-    FzPage page = FzPage::make(ctx, fz_load_page, doc, TEXT_PAGE);
+    FzPage page = FzOwnedTestAccess::make<FzPage>(ctx, fz_load_page, doc, TEXT_PAGE);
 
     EXPECT_NO_THROW({ (void)has_image(ctx, page.get()); });
 }
@@ -224,7 +225,7 @@ TEST_F(StringUtilsPdf, HasImageIsFalseForNullPage)
 
 TEST_F(StringUtilsPdf, HasImageIsRepeatable)
 {
-    FzPage page = FzPage::make(ctx, fz_load_page, doc, TEXT_PAGE);
+    FzPage page = FzOwnedTestAccess::make<FzPage>(ctx, fz_load_page, doc, TEXT_PAGE);
 
     const bool first = has_image(ctx, page.get());
 
