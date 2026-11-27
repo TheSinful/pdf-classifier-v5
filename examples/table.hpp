@@ -13,8 +13,9 @@
 /*
     Since DataTables are the heavy data pages that are going to be
     significantly more expensive than diagrams or subchapters.
-    Datatable classification holds little value, relying heavily on the fact
-    that they ONLY show after diagrams, no matter what.
+    Classification checks the page size and that table columns can be found
+    in the rendered page, so a page wrongly guessed as a datatable fails
+    classify (and can be recovered by deferral) rather than failing in extract.
 */
 
 using CellVerticalBoundaryList = std::vector<std::pair<float, float>>;

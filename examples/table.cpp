@@ -217,8 +217,9 @@ std::string DataTable::extract_text_from_cell(const TableDataCell& cell, const f
         float cx = (char_bbox.x0 + char_bbox.x1) * 0.5f;
         float cy = (char_bbox.y0 + char_bbox.y1) * 0.5f;
         if (cx >= cell.boundary.x0 && cx <= cell.boundary.x1 && cy >= cell.boundary.y0 && cy <= cell.boundary.y1) {
-          if (ch->c >= 32) { // Printable character
-            lineText += static_cast<char>(ch->c);
+          if (ch->c >= 32) { // Printable character, encoded as UTF-8 so the JSON payload stays valid
+            char utf8[FZ_UTFMAX];
+            lineText.append(utf8, fz_runetochar(utf8, ch->c));
           }
           hasCharsInBox = true;
         }
@@ -261,6 +262,7 @@ fz_rect DataTable::scale_rect(fz_rect original, float factor) {
 }
 
 void DataTable::calc_column_boundaries() {
+  column_boundaries.clear(); // runs in classify and again in extract_cells
   std::vector<int> vertical_seperators = calc_column_seperators(scale_rect(page_scoped_bounds, 2.0));
 
   for (size_t i = 0; i < COLUMN_IDENTIFIERS.size() && i + 1 < vertical_seperators.size(); ++i) {
@@ -481,6 +483,13 @@ bool DataTable::is_white_pixel(unsigned char* pixel) {
 
 ClassificationResult DataTable::classify(Attached& att) {
   UNWRAP(this->valid_page_bounds());
+
+  // Column detection only scans the pixmap the constructor already rendered. It
+  // finds columns on every datatable and on almost no other page, so a wrong
+  // datatable guess fails here instead of passing and failing in extract.
+  calc_column_boundaries();
+  if (column_boundaries.empty())
+    return ClassificationResult::fail("no column boundaries detected, page lacks table structure");
 
   return ClassificationResult::ok();
 }

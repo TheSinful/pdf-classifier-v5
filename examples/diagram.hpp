@@ -6,9 +6,14 @@
 #include <regex>
 #include <shared/result.h>
 
-inline const std::regex FIG_NUM_PATTERN(R"(Fig\s+(\d+):\s*(.+))");
-inline constexpr int EXPECTED_UPPER_CHAPTER = 0;
-inline constexpr int EXPECTED_LOWER_CHAPTER = 1;
+// "Fig N: caption", tolerant of the OCR noise in the test document: any case,
+// "Fig 1 : x", odd separators (an unknown-glyph character, "Fig 1' x", "Fig 2_: x"), junk before
+// the number ("Fig .1: x") and a missing number ("Fig?: x"). Gaps may cross
+// lines, since the text is split wherever the font changes. A bare "Fig N" with
+// no separator and caption is how datatables label their key column, so it
+// doesn't match.
+inline const std::regex FIG_NUM_PATTERN(R"(\bfig\s*[^A-Za-z0-9\s]*\s*(\d*)\s*[^A-Za-z0-9\s]+\s*([^\n]*[A-Za-z][^\n]*))",
+                                        std::regex_constants::icase);
 
 class Diagram : public ObjectWith<TextExtraction> {
 public:
@@ -25,7 +30,6 @@ public:
   std::string caption{"uninitialized"};
 
 private:
-  ClassificationResult contains_valid_chapter_text();
   ClassificationResult contains_valid_figure_text();
   ClassificationResult contains_image(Attached& att);
 };

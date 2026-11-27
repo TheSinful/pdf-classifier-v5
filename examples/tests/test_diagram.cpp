@@ -58,7 +58,7 @@ TEST_F(DiagramFixture, TestContainsImage) {
 
 // Old test: TestFigureText (was commented out pending OCR work)
 // The figure text check is now private, so it runs as part of classify(), after
-// the image and chapter text checks; fig_num and caption are only set if it passes.
+// the image check; fig_num and caption are only set if it passes.
 TEST_F(DiagramFixture, TestContainsValidFigureText) {
   try {
     Attached att(ctx, doc, 1247);

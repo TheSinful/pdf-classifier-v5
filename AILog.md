@@ -16,6 +16,24 @@ Newest entries first. Format:
 
 ---
 
+## 2026-11-26: Example objects fixed against the page sweep
+- Files: `pdf_classifier_lib/string_utils.cpp`, `examples/{table.cpp,table.hpp,diagram.cpp,diagram.hpp,chapter.cpp,
+  subchapter.cpp,subchapter.hpp}`, `examples/tests/test_page_regressions.cpp` (new), `examples/tests/test_diagram.cpp`
+  (comment), `examples/tests/CMakeLists.txt`
+- What: text is encoded as UTF-8 (`fz_runetochar`) instead of one byte per character, in the lib and in
+  `extract_text_from_cell`. Diagram's figure regex accepts the OCR variants and its chapter-text check is gone.
+  DataTable's classify runs column detection (`calc_column_boundaries` now clears first). Chapter's font size is
+  checked as one range. SubChapter needs a run starting with "CHAPTER" and joins split numbers. 12 regression tests.
+  Choices (where each fix goes, which checks to drop/add) were mine; the code is Claude's.
+- Why: deadline (goal 1)
+
+## 2026-11-26: Page sweep diagnostic test
+- Files: `examples/tests/test_page_sweep.cpp` (new), `examples/tests/CMakeLists.txt`
+- What: disabled gtest (`PageSweep.DISABLED_DumpAllPages`) that runs every object's classify and extract on
+  pages 44–1276 and writes the results to JSON (`PAGE_SWEEP_OUT`), plus the figure-text lines it matched against,
+  for comparing against the ground truth.
+- Why: tooling (goal 1: find why pages fail)
+
 ## 2026-11-24: DataTable tests pass an stext page to extract_cells()
 - Files: `examples/tests/test_table.cpp`
 - What: `stext_of(att)` helper builds the page via `att.allocate<FzSTextPage>`; the four

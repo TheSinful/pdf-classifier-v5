@@ -7,8 +7,12 @@
 #include <string>
 
 
-// "CHAPTER x-y-z" where x, y, and z are numbers.
-inline const std::regex SUBCHAPTER_NUM_PATTERN(R"(CHAPTER\s+(\d+-\d+-\d+))", std::regex_constants::icase);
+// "CHAPTER x-y-z" where x, y, and z are numbers. OCR sometimes splits a number
+// ("CHAPTER 2-1 0-3" for 2-10-3, sometimes across lines), so x and y may contain
+// whitespace; it's removed from the captured number. z stays strict so the match
+// can't run on into the next line.
+inline const std::regex SUBCHAPTER_NUM_PATTERN(R"(CHAPTER\s+(\d+(?:\s+\d+)*-\d+(?:\s+\d+)*-\d+))",
+                                               std::regex_constants::icase);
 inline constexpr int UPPERCASE_SUBCHAPTER_TEXT_FREQUENCY = 1;
 inline constexpr int LOWERCASE_SUBCHAPTER_TEXT_FREQUENCY = 1;
 inline constexpr float SUBCHAPTER_SIZE_LOWER_BOUND = 10.4; 

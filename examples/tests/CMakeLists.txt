@@ -21,6 +21,8 @@ add_executable(classifier_tests
     test_diagram.cpp
     test_table.cpp
     test_object.cpp
+    test_page_sweep.cpp
+    test_page_regressions.cpp
 )
 
 set_target_properties(classifier_tests PROPERTIES CXX_STANDARD 20)
