@@ -1,9 +1,11 @@
 use std::ops::Deref;
 
+use cxx::CxxString;
 use tracing::{error, instrument};
 
 use super::{ClassificationError, committed::CommittedClassifier};
 use crate::{
+    ffi::UserResult,
     generated::{
         generated_object_types::KnownObject,
         reflected_objects::{get_all_dependents, get_global_independents},
@@ -84,7 +86,8 @@ impl DeferralClassifier {
                 continue;
             };
 
-            for result in results {
+            let mut results_iter = results.into_iter();
+            while let Some(result) = results_iter.next() {
                 if let JobResult::Classification {
                     page,
                     res,
@@ -92,12 +95,73 @@ impl DeferralClassifier {
                 } = result
                 {
                     match res {
-                        Ok(_) => return self.finalize(page, as_class),
+                        Ok(_) => {
+                            return self.handle_polled_probes(
+                                results_iter.collect(),
+                                page,
+                                as_class,
+                            );
+                        }
                         Err(_) => self.handle_failed(page, as_class),
                     }
                 }
             }
         }
+    }
+
+    #[instrument(skip(self,remaining_results), fields(remaining_results_len = remaining_results.len()))]
+    fn handle_polled_probes(
+        mut self,
+        remaining_results: Vec<JobResult>,
+        anchor_on_page: Page,
+        anchor_class: KnownObject,
+    ) -> Result<DeferralExitCase, ClassificationError> {
+        let mut decided_anchor_page = anchor_on_page;
+        let mut decided_anchor_class = anchor_class;
+        let mut extraction_results: Vec<(Page, UserResult<CxxString>, KnownObject)> = vec![];
+        let mut total_results = remaining_results;
+        let poll = self.base.thread_pool.poll_draining();
+        total_results.extend(poll);
+
+        for polled in total_results {
+            match polled {
+                JobResult::Classification {
+                    page: incoming_poll_page,
+                    res,
+                    as_class: incoming_poll_class,
+                } => {
+                    if res.is_err() {
+                        self.handle_failed(incoming_poll_page, incoming_poll_class);
+                        continue;
+                    }
+
+                    if incoming_poll_page.0 < decided_anchor_page.0 {
+                        decided_anchor_class = incoming_poll_class;
+                        decided_anchor_page = incoming_poll_page;
+                    }
+                }
+                JobResult::Extraction {
+                    page,
+                    res,
+                    as_class,
+                } => {
+                    extraction_results.push((page, res, as_class));
+                }
+            }
+        }
+
+        for (page, res, as_class) in extraction_results {
+            if page == decided_anchor_page && as_class == decided_anchor_class {
+                self.base.handle_extraction_result(page, as_class, res);
+            } else if page == decided_anchor_page && as_class != decided_anchor_class {
+                error!(
+                    "Given extraction result for page {} but extracted for a different class than expected. Found: {}, expected: {}",
+                    page, as_class, decided_anchor_class
+                );
+            }
+        }
+
+        self.finalize(decided_anchor_page, decided_anchor_class)
     }
 
     #[instrument(name = "exit_deferral", skip(self), fields(from_page = %self.start_page))]
@@ -107,7 +171,6 @@ impl DeferralClassifier {
         as_class: KnownObject,
     ) -> Result<DeferralExitCase, ClassificationError> {
         self.end_page = Some(on_page);
-
         self.fill_in_dependents(as_class)?;
 
         let poll = self.base.thread_pool.poll_draining();
@@ -116,6 +179,7 @@ impl DeferralClassifier {
         self.base.decide_as_no_increment(as_class, on_page);
 
         self.base.should_defer = false;
+        self.base.deferral_origin = None;
         on_page.next();
         self.base.page_lock = PageLock::Unlocked(on_page);
 
