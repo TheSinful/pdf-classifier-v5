@@ -171,6 +171,7 @@ impl DeferralClassifier {
         as_class: KnownObject,
     ) -> Result<DeferralExitCase, ClassificationError> {
         self.end_page = Some(on_page);
+
         self.fill_in_dependents(as_class)?;
 
         let poll = self.base.thread_pool.poll_draining();
@@ -221,6 +222,19 @@ impl DeferralClassifier {
         return self.fill_in_by_standard_classification(finalized_as); // runs standard inferencing 
     }
 
+    #[instrument(skip(self))]
+    fn backfill_decide_and_classify(&mut self, class: KnownObject, page: Page) {
+        if let Some(failures) = self.base.ctx.guarantee_failures.0.get(&page) {
+            if failures.contains(&class) {
+                tracing::trace!("Decided page {} as unknown since a failure was recorded for it already.",page); 
+
+                return self.base.decide_as_no_increment(KnownObject::UNKNOWN, page);
+            }
+        }
+
+        self.base.decide_and_classify_no_increment(class, page);
+    }
+
     #[instrument(skip_all)]
     fn fill_in_by_standard_classification(
         &mut self,
@@ -240,6 +254,11 @@ impl DeferralClassifier {
                 .inferencer
                 .infer(&mut self.base.ctx, *page, &dependents)?;
 
+            if inferenced == KnownObject::UNKNOWN {
+                self.base.decide_as_no_increment(KnownObject::UNKNOWN, *page);
+                continue;
+            }
+
             self.base.decide_and_classify_no_increment(
                 inferenced,
                 self.start_page + Page::from(page_offset),
@@ -257,11 +276,11 @@ impl DeferralClassifier {
             .for_each(|(i, page)| match i % 2 {
                 0 => {
                     tracing::trace!("filling in page {} as pair object {}", page, pair.0);
-                    self.base.decide_and_classify_no_increment(pair.0, page);
+                    self.backfill_decide_and_classify(pair.0, page);
                 }
                 _ => {
                     tracing::trace!("filling in page {} as pair object {}", page, pair.1);
-                    self.base.decide_and_classify_no_increment(pair.1, page);
+                    self.backfill_decide_and_classify(pair.1, page);
                 }
             });
     }
@@ -269,7 +288,7 @@ impl DeferralClassifier {
     #[instrument(skip(self))]
     fn fill_in_with_sole_class(&mut self, class: KnownObject) -> () {
         self.fill_range().into_iter().for_each(|page| {
-            self.base.decide_and_classify_no_increment(class, page);
+            self.backfill_decide_and_classify(class, page);
         });
     }
 
