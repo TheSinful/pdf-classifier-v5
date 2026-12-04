@@ -1,5 +1,6 @@
 #include "subchapter.hpp"
 #include "result.hpp"
+#include <cctype>
 #include <format>
 #include <regex>
 
@@ -17,7 +18,11 @@ ClassificationResult SubChapter::contains_valid_subchapter_text() {
                                                   LOWERCASE_SUBCHAPTER_TEXT_FREQUENCY, lowercase_frequency));
 
   for (PdfText& entry : extracted_text) {
-    if (!contains_text("CHAPTER", entry.text)) {
+    // The heading run starts with "CHAPTER". Cross references inside tables
+    // ("REFER TO CHAPTER", "SEE CHAPTER 2-12-30") contain it mid-run instead.
+    std::string_view text = entry.text;
+    text.remove_prefix(std::min(text.find_first_not_of(" \t"), text.size()));
+    if (!text.starts_with("CHAPTER")) {
       continue;
     }
 
@@ -39,6 +44,7 @@ ClassificationResult SubChapter::extract_subchapter_num() {
 
   if (std::regex_search(compressed_text, match, SUBCHAPTER_NUM_PATTERN)) {
     subchapter_number = match[1].str();
+    std::erase_if(subchapter_number, [](unsigned char c) { return std::isspace(c); }); // "2-1 0-3" -> "2-10-3"
     return ClassificationResult::ok();
   }
 

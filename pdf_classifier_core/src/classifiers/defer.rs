@@ -1,9 +1,11 @@
 use std::ops::Deref;
 
+use cxx::CxxString;
 use tracing::{error, instrument};
 
 use super::{ClassificationError, committed::CommittedClassifier};
 use crate::{
+    ffi::UserResult,
     generated::{
         generated_object_types::KnownObject,
         reflected_objects::{get_all_dependents, get_global_independents},
@@ -84,7 +86,8 @@ impl DeferralClassifier {
                 continue;
             };
 
-            for result in results {
+            let mut results_iter = results.into_iter();
+            while let Some(result) = results_iter.next() {
                 if let JobResult::Classification {
                     page,
                     res,
@@ -92,12 +95,73 @@ impl DeferralClassifier {
                 } = result
                 {
                     match res {
-                        Ok(_) => return self.finalize(page, as_class),
+                        Ok(_) => {
+                            return self.handle_polled_probes(
+                                results_iter.collect(),
+                                page,
+                                as_class,
+                            );
+                        }
                         Err(_) => self.handle_failed(page, as_class),
                     }
                 }
             }
         }
+    }
+
+    #[instrument(skip(self,remaining_results), fields(remaining_results_len = remaining_results.len()))]
+    fn handle_polled_probes(
+        mut self,
+        remaining_results: Vec<JobResult>,
+        anchor_on_page: Page,
+        anchor_class: KnownObject,
+    ) -> Result<DeferralExitCase, ClassificationError> {
+        let mut decided_anchor_page = anchor_on_page;
+        let mut decided_anchor_class = anchor_class;
+        let mut extraction_results: Vec<(Page, UserResult<CxxString>, KnownObject)> = vec![];
+        let mut total_results = remaining_results;
+        let poll = self.base.thread_pool.poll_draining();
+        total_results.extend(poll);
+
+        for polled in total_results {
+            match polled {
+                JobResult::Classification {
+                    page: incoming_poll_page,
+                    res,
+                    as_class: incoming_poll_class,
+                } => {
+                    if res.is_err() {
+                        self.handle_failed(incoming_poll_page, incoming_poll_class);
+                        continue;
+                    }
+
+                    if incoming_poll_page.0 < decided_anchor_page.0 {
+                        decided_anchor_class = incoming_poll_class;
+                        decided_anchor_page = incoming_poll_page;
+                    }
+                }
+                JobResult::Extraction {
+                    page,
+                    res,
+                    as_class,
+                } => {
+                    extraction_results.push((page, res, as_class));
+                }
+            }
+        }
+
+        for (page, res, as_class) in extraction_results {
+            if page == decided_anchor_page && as_class == decided_anchor_class {
+                self.base.handle_extraction_result(page, as_class, res);
+            } else if page == decided_anchor_page && as_class != decided_anchor_class {
+                error!(
+                    "Given extraction result for page {} but extracted for a different class than expected. Found: {}, expected: {}",
+                    page, as_class, decided_anchor_class
+                );
+            }
+        }
+
+        self.finalize(decided_anchor_page, decided_anchor_class)
     }
 
     #[instrument(name = "exit_deferral", skip(self), fields(from_page = %self.start_page))]
@@ -116,6 +180,7 @@ impl DeferralClassifier {
         self.base.decide_as_no_increment(as_class, on_page);
 
         self.base.should_defer = false;
+        self.base.deferral_origin = None;
         on_page.next();
         self.base.page_lock = PageLock::Unlocked(on_page);
 
@@ -157,6 +222,19 @@ impl DeferralClassifier {
         return self.fill_in_by_standard_classification(finalized_as); // runs standard inferencing 
     }
 
+    #[instrument(skip(self))]
+    fn backfill_decide_and_classify(&mut self, class: KnownObject, page: Page) {
+        if let Some(failures) = self.base.ctx.guarantee_failures.0.get(&page) {
+            if failures.contains(&class) {
+                tracing::trace!("Decided page {} as unknown since a failure was recorded for it already.",page); 
+
+                return self.base.decide_as_no_increment(KnownObject::UNKNOWN, page);
+            }
+        }
+
+        self.base.decide_and_classify_no_increment(class, page);
+    }
+
     #[instrument(skip_all)]
     fn fill_in_by_standard_classification(
         &mut self,
@@ -176,6 +254,11 @@ impl DeferralClassifier {
                 .inferencer
                 .infer(&mut self.base.ctx, *page, &dependents)?;
 
+            if inferenced == KnownObject::UNKNOWN {
+                self.base.decide_as_no_increment(KnownObject::UNKNOWN, *page);
+                continue;
+            }
+
             self.base.decide_and_classify_no_increment(
                 inferenced,
                 self.start_page + Page::from(page_offset),
@@ -193,11 +276,11 @@ impl DeferralClassifier {
             .for_each(|(i, page)| match i % 2 {
                 0 => {
                     tracing::trace!("filling in page {} as pair object {}", page, pair.0);
-                    self.base.decide_and_classify_no_increment(pair.0, page);
+                    self.backfill_decide_and_classify(pair.0, page);
                 }
                 _ => {
                     tracing::trace!("filling in page {} as pair object {}", page, pair.1);
-                    self.base.decide_and_classify_no_increment(pair.1, page);
+                    self.backfill_decide_and_classify(pair.1, page);
                 }
             });
     }
@@ -205,7 +288,7 @@ impl DeferralClassifier {
     #[instrument(skip(self))]
     fn fill_in_with_sole_class(&mut self, class: KnownObject) -> () {
         self.fill_range().into_iter().for_each(|page| {
-            self.base.decide_and_classify_no_increment(class, page);
+            self.backfill_decide_and_classify(class, page);
         });
     }
 

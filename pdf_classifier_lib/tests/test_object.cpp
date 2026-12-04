@@ -102,7 +102,7 @@ namespace
 
     Tracked *new_tracked(fz_context *, int id) { return new Tracked{id}; }
 
-    using TrackedOwned = FzOwned<Tracked, drop_tracked>;
+    using TrackedOwned = FzOwned<Tracked, drop_tracked, FzBinding::Context>;
 }
 
 class AllocateTest : public PdfFixture
@@ -175,7 +175,7 @@ namespace
     class TestObject : public Object
     {
     public:
-        explicit TestObject(uint32_t page) : Object(static_cast<int>(page)) { ++g_objects_alive; }
+        TestObject(uint32_t page, Attached &att) : Object(static_cast<int>(page), att) { ++g_objects_alive; }
         ~TestObject() override { --g_objects_alive; }
 
         ClassificationResult classify(Attached &att) override

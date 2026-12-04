@@ -3,7 +3,7 @@
 #include <pdf_classifier_lib/object.hpp>
 #include <pdf_classifier_lib/result.hpp>
 #include <pdf_classifier_lib/util.hpp>
-#include <pdf_classifier_lib/wrappers.hpp>
+#include <pdf_classifier_lib/generated/fz_wrappers.hpp>
 #include <memory>
 #include <mupdf/fitz.h>
 #include <shared/result.h>
@@ -13,8 +13,9 @@
 /*
     Since DataTables are the heavy data pages that are going to be
     significantly more expensive than diagrams or subchapters.
-    Datatable classification holds little value, relying heavily on the fact
-    that they ONLY show after diagrams, no matter what.
+    Classification checks the page size and that table columns can be found
+    in the rendered page, so a page wrongly guessed as a datatable fails
+    classify (and can be recovered by deferral) rather than failing in extract.
 */
 
 using CellVerticalBoundaryList = std::vector<std::pair<float, float>>;
@@ -79,7 +80,7 @@ public:
   ClassificationResult evaluate_capability_failures(const std::vector<CapabilityFailure>& failures) override;
 
   ClassificationResult valid_page_bounds();
-  std::vector<TableCellKind> extract_cells();
+  std::vector<TableCellKind> extract_cells(const fz_stext_page* raw_page);
 
 private:
   void calc_page_scope();
@@ -92,14 +93,13 @@ private:
   bool is_vertical_line_filled(int x, int start_y, int end_y);
   bool is_white_pixel(unsigned char* pixel);
   bool row_has_content(int y, int start_x, int end_x);
-  std::string extract_text_from_cell(const TableDataCell& cell) const;
+  std::string extract_text_from_cell(const TableDataCell& cell, const fz_stext_page* raw_page) const;
   std::string remove_all_whitespace(std::string& str);
   std::string trim_whitespace(const std::string& str);
   std::string remove_first_and_last_whitespace(std::string& extracted_text);
   fz_rect scale_rect(fz_rect original, float factor);
 
-  FzPixmap pixmap;
-  FzSTextPage stext; 
+  KeptResource<FzPixmap> pixmap;
   fz_rect page_scoped_bounds;
   fz_rect page_bounds;
   unsigned char* samples;

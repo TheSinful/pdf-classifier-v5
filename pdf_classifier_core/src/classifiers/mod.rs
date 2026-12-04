@@ -5,6 +5,7 @@ use crate::classifiers::ovstr::OverrideStreamClassifier;
 use crate::classifiers::ovstr::StreamPtr;
 use crate::context::Context;
 use crate::context::ContextError;
+use crate::ffi::FzContext;
 use crate::generated::generated_object_types::KnownObject;
 use crate::inferencer::InferenceError;
 use crate::inferencer::Inferencer;
@@ -15,7 +16,6 @@ use std::path::PathBuf;
 use tracing::Level;
 use tracing::error;
 use tracing::field::Empty;
-use tracing::info_span;
 use tracing::instrument;
 use tracing::span;
 
@@ -40,8 +40,7 @@ pub enum ClassificationError {
     PageLockLocked,
 
     #[error("Expected record within context does not exist")]
-    RecordNotFound
-    
+    RecordNotFound,
 }
 
 #[derive(Debug)]
@@ -83,8 +82,23 @@ impl ClassifierState {
                 override_stream_classifier.base.ctx.pages
             }
             ClassifierState::Transition => {
-                panic!("Attempted to get result when classifier was transitioning.")
+                unreachable!(
+                    "shouldn't attempt to access inner committed classifier while transitioning"
+                )
             }
+        }
+    }
+
+    pub fn take_committed(self) -> CommittedClassifier {
+        match self {
+            ClassifierState::Committed(committed_classifier) => committed_classifier,
+            ClassifierState::Deferral(deferral_classifier) => deferral_classifier.base,
+            ClassifierState::OverrideStream(override_stream_classifier) => {
+                override_stream_classifier.base
+            }
+            ClassifierState::Transition => unreachable!(
+                "shouldn't attempt to access inner committed classifier while transitioning"
+            ),
         }
     }
 }
@@ -93,6 +107,8 @@ impl ClassifierState {
 pub struct Classifier {
     state: ClassifierState,
     end_page: Page,
+    _dummy_ctx: FzContext, // Dummy-context to ensure dropped payloads on the main-thread have a
+                           // current_context set.
 }
 
 macro_rules! ignore_state_change_if {
@@ -121,6 +137,7 @@ impl Classifier {
                 Context::new(start_page, end_page),
             )),
             end_page,
+            _dummy_ctx: unsafe { FzContext::new() },
         }
     }
 
@@ -158,6 +175,24 @@ impl Classifier {
         Ok(())
     }
 
+    #[instrument(skip_all, fields(page = %classifier.current_page()))]
+    fn enter_deferral(
+        &mut self,
+        classifier: DeferralClassifier,
+    ) -> Result<Option<HashMap<Page, KnownObject>>, ClassificationError> {
+        match classifier.find_next_independent()? {
+            DeferralExitCase::NoAnchorFound(mut classifier) => {
+                let poll = classifier.thread_pool.poll_draining();
+                classifier.handle_polled_results(poll);
+                Ok(Some(classifier.ctx.pages))
+            }
+            DeferralExitCase::Successful(classifier) => {
+                self.state = ClassifierState::Committed(classifier);
+                Ok(None)
+            }
+        }
+    }
+
     #[instrument(name = "start_classifiation_loop", skip_all, fields(from_page = %self.state.current_page(), to_page = %self.end_page))]
     pub fn run(mut self) -> Result<HashMap<Page, KnownObject>, ClassificationError> {
         loop {
@@ -172,7 +207,13 @@ impl Classifier {
             if state.current_page().0 >= self.end_page.0 {
                 let classifier = state.committed();
                 self.drain_pool(classifier);
-                return Ok(state.resulted_structure());
+
+                if !state.committed().should_defer {
+                    return Ok(state.resulted_structure());
+                }
+
+                self.state = ClassifierState::Deferral(DeferralClassifier::new(state.take_committed()));
+                continue;
             }
 
             match state {
@@ -195,18 +236,8 @@ impl Classifier {
                     }
                 }
                 ClassifierState::Deferral(classifier) => {
-                    let _ =
-                        info_span!("enter_deferral", page = %classifier.current_page()).entered();
-
-                    match classifier.find_next_independent()? {
-                        DeferralExitCase::NoAnchorFound(mut classifier) => {
-                            let poll = classifier.thread_pool.poll_draining();
-                            classifier.handle_polled_results(poll);
-                            return Ok(classifier.ctx.pages);
-                        }
-                        DeferralExitCase::Successful(classifier) => {
-                            self.state = ClassifierState::Committed(classifier);
-                        }
+                    if let Some(m) = self.enter_deferral(classifier)? {
+                        return Ok(m);
                     }
                 }
                 ClassifierState::OverrideStream(classifier) => self.exit_ovstr(classifier)?,
