@@ -57,11 +57,10 @@ impl Inferencer {
             .sort_by_soft_constraints(ctx, page)?;
 
         // todo: apply dynamic weighting here or maybe take an arg in "sort" to do so
-
         let winner = *candidates_after_soft_hard_constraints
             .0
             .last()
-            .unwrap_or_else(|| &KnownObject::UNKNOWN);
+            .unwrap_or(&KnownObject::UNKNOWN);
 
         return Ok(winner);
     }

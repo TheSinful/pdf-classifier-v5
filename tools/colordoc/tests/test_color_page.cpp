@@ -31,9 +31,10 @@ TEST(ColorPageUnit, RgbToStringFormatsChannelsAsNumbers) {
 // Sampling must recover the exact fill the generator painted, on every page.
 TEST_F(ColorPageTest, SamplesEveryPageAsItsGroundTruthColor) {
   for (size_t page = 0; page < pages.size(); ++page) {
-    ColorPage subject(ctx, doc, static_cast<uint32_t>(page));
+    Attached att(ctx, doc, static_cast<uint32_t>(page));
+    ColorPage subject;
 
-    EXPECT_TRUE(is_ok(subject.sample())) << "page " << page << " (" << pages[page] << ") failed to sample";
+    EXPECT_TRUE(is_ok(subject.sample(att))) << "page " << page << " (" << pages[page] << ") failed to sample";
 
     const Rgb expected = expected_color(pages[page]);
     EXPECT_TRUE(within_tolerance(subject.color, expected))
@@ -43,31 +44,52 @@ TEST_F(ColorPageTest, SamplesEveryPageAsItsGroundTruthColor) {
 }
 
 TEST_F(ColorPageTest, SampleIsIdempotent) {
-  ColorPage subject(ctx, doc, 0);
+  Attached att(ctx, doc, 0);
+  ColorPage subject;
 
-  ASSERT_TRUE(is_ok(subject.sample()));
+  ASSERT_TRUE(is_ok(subject.sample(att)));
   const Rgb first = subject.color;
 
-  ASSERT_TRUE(is_ok(subject.sample())) << "re-sampling should be a no-op, not a re-render";
+  ASSERT_TRUE(is_ok(subject.sample(att))) << "re-sampling should be a no-op, not a re-render";
   EXPECT_TRUE(within_tolerance(first, subject.color));
 }
 
-TEST_F(ColorPageTest, PageNumIsPreserved) {
-  const uint32_t target = static_cast<uint32_t>(pages.size() - 1);
-  ColorPage subject(ctx, doc, target);
+TEST_F(ColorPageTest, UnsampledUntilASampleSucceeds) {
+  ColorPage subject;
+  EXPECT_FALSE(subject.is_sampled());
 
-  ASSERT_TRUE(is_ok(subject.sample()));
-  EXPECT_EQ(subject.page_num, target);
+  Attached att(ctx, doc, 0);
+  ASSERT_TRUE(is_ok(subject.sample(att)));
+  EXPECT_TRUE(subject.is_sampled());
 }
 
-// A page past the end of the document must come back as a clean failure. If the
-// constructor threw instead, the exception would cross the FFI boundary and
-// take a worker thread with it.
-TEST_F(ColorPageTest, OutOfRangePageFailsInsteadOfThrowing) {
-  const uint32_t past_end = static_cast<uint32_t>(pages.size() + 16);
+// The color survives the Attached it was sampled under: classify samples, then
+// the Attached (and the pixmap it owned) dies before extract reads the color.
+TEST_F(ColorPageTest, ColorOutlivesTheAttachment) {
+  ColorPage subject;
+  {
+    Attached att(ctx, doc, 0);
+    ASSERT_TRUE(is_ok(subject.sample(att)));
+  }
 
-  ASSERT_NO_THROW({
-    ColorPage subject(ctx, doc, past_end);
-    EXPECT_TRUE(is_fail(subject.sample())) << "page " << past_end << " does not exist and must not sample";
-  });
+  EXPECT_TRUE(within_tolerance(subject.color, expected_color(pages[0])));
 }
+
+TEST_F(ColorPageTest, ExpectRejectsEveryOtherClassColor) {
+  const Rgb others[] = {SECTION_COLOR, SUBSECTION_COLOR, FIGURE_COLOR, CAPTION_COLOR};
+  const Rgb truth = expected_color(pages[0]);
+
+  for (const Rgb other : others) {
+    if (within_tolerance(other, truth)) {
+      continue;
+    }
+
+    Attached att(ctx, doc, 0);
+    ColorPage subject;
+    EXPECT_TRUE(is_fail(subject.expect(att, other, "other"))) << "page 0 accepted " << rgb_to_string(other);
+  }
+}
+
+// Out-of-range pages are covered by ClassesTest.OutOfRangePageIsRejectedNotThrown:
+// a ColorPage only ever sees a page through an Attached, and an Attached for a
+// missing page cannot be constructed.

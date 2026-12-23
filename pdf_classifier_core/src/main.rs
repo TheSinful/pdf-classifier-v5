@@ -48,7 +48,7 @@ mod ffi;
 #[cfg(not(test))]
 mod generated;
 #[cfg(test)]
-#[path = "test_schema/mod.rs"]
+#[path = "generated_pinned/mod.rs"]
 mod generated;
 mod inferencer;
 mod obj_list;

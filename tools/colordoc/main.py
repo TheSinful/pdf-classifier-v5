@@ -63,20 +63,16 @@ def define_schema() -> ObjectFactory:
     """
     factory = ObjectFactory("classes.hpp")
 
-    factory.new().name("section") \
-        .classify("classify_section").extract("extract_section") \
+    factory.new().name("section").cpp_class("Section") \
         .organizational().build()
 
-    factory.new().name("subsection") \
-        .classify("classify_subsection").extract("extract_subsection") \
+    factory.new().name("subsection").cpp_class("SubSection") \
         .child_of("section").organizational().build()
 
-    factory.new().name("figure") \
-        .classify("classify_figure").extract("extract_figure") \
+    factory.new().name("figure").cpp_class("Figure") \
         .child_of("subsection").pair_to("caption", 1).build()
 
-    factory.new().name("caption") \
-        .classify("classify_caption").extract("extract_caption") \
+    factory.new().name("caption").cpp_class("Caption") \
         .child_of("subsection").pair_to("figure", 2).build()
 
     return factory

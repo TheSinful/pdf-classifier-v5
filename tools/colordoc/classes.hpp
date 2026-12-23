@@ -2,8 +2,6 @@
 
 #include "color_page.hpp"
 #include <cstdint>
-#include <mupdf/fitz.h>
-#include <shared/result.h>
 #include <pdf_classifier_lib/object.hpp>
 
 /// The colordoc schema, mirroring the shape of the reference project in
@@ -20,32 +18,47 @@
 
 class ColorObject : public Object
 {
-public:
-    ColorObject(uint32_t page, Rgb expected, const char *name)
-        : Object(page), expected_(expected), name_(name) {}
+  public:
+    ColorObject(uint32_t page, Attached &att, Rgb expected, const char *name)
+        : Object(static_cast<int>(page), att), expected_(expected), name_(name)
+    {
+    }
 
     ClassificationResult classify(Attached &att) override;
     ExtractionResult extract(Attached &att) override;
 
-protected:
+  protected:
     Rgb expected_;
     const char *name_;
-    Rgb color_{};
+
+    /// Sampled in classify, read back in extract, so a page renders only once.
+    ColorPage sample_;
 };
 
 class Section : public ColorObject
 {
-    explicit Section(uint32_t page) : ColorObject(page, SECTION_COLOR, "section") {}
+  public:
+    Section(uint32_t page, Attached &att) : ColorObject(page, att, SECTION_COLOR, "section") {}
 };
+DEFINE_OBJECT(section, Section);
+
 class SubSection : public ColorObject
 {
-    explicit SubSection(uint32_t page) : ColorObject(page, SUBSECTION_COLOR, "subsection") {}
+  public:
+    SubSection(uint32_t page, Attached &att) : ColorObject(page, att, SUBSECTION_COLOR, "subsection") {}
 };
+DEFINE_OBJECT(subsection, SubSection);
+
 class Figure : public ColorObject
 {
-    explicit Figure(uint32_t page) : ColorObject(page, FIGURE_COLOR, "figure") {}
+  public:
+    Figure(uint32_t page, Attached &att) : ColorObject(page, att, FIGURE_COLOR, "figure") {}
 };
+DEFINE_OBJECT(figure, Figure);
+
 class Caption : public ColorObject
 {
-    explicit Caption(uint32_t page) : ColorObject(page, CAPTION_COLOR, "caption") {}
+  public:
+    Caption(uint32_t page, Attached &att) : ColorObject(page, att, CAPTION_COLOR, "caption") {}
 };
+DEFINE_OBJECT(caption, Caption);

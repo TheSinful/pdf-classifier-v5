@@ -40,7 +40,7 @@ target_link_libraries(colordoc_tests PRIVATE
 target_include_directories(colordoc_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/.. # classes.hpp, color_page.hpp, palette.hpp, util.hpp
     ${CLASSIFIER_INCLUDE_DIR}      # shared/result.h (build-time generated)
-    ${CMAKE_INSTALL_PREFIX}/include # shared/result.h (install-time copy)
+    # Not ${CMAKE_INSTALL_PREFIX}/include: its stale lib headers would shadow the source ones.
 )
 
 include(GoogleTest)

@@ -23,7 +23,7 @@ Prioritise work that moves one of these forward, and say so when a request doesn
 
 | Zone | Paths | What Claude does |
 |---|---|---|
-| **Engine (mine)** | `pdf_classifier_core/src/**` except `tests/` and `test_schema/`; `pdf_classifier_macros/` | Diagnose, explain, review, lay out options. **Never write or edit implementation code here.** |
+| **Engine (mine)** | `pdf_classifier_core/src/**` except `tests/` and `generated_pinned/`; `pdf_classifier_macros/` | Diagnose, explain, review, lay out options. **Never write or edit implementation code here.** |
 | **Assisted** | `examples/`, `pdf_classifier_lib/`, `pdf_classifier_ffi/`, `pdf_classifier_build/` | Write code when asked. Lib is sensitive and should be generally wrote with respect to the idea of ease-of-use rather than explicit, efficent implementation. |
 | **AI-owned** | `tools/`, all test code (including `pdf_classifier_core/src/tests/`) | Write freely. Log it. |
 
@@ -73,7 +73,7 @@ python tools/colordoc/main.py --skip-user-build # also: --build-only, --run-test
 # Rust core (links against the installed user build in CLASSIFIER_BUILD_DIR, default examples/build)
 cargo check -p pdf_classifier_core
 cargo check -p pdf_classifier_core --features no_ffi   # no front-end build needed (link step still fails)
-cargo test  -p pdf_classifier_core              # tests compile against src/test_schema/, not generated/
+cargo test  -p pdf_classifier_core              # tests compile against src/generated_pinned/, not generated/
 
 # C++ tests (gtest)
 cmake --build examples/build --config Release --target classifier_tests
@@ -100,8 +100,14 @@ slow, so tell me before starting one. Don't commit unless I ask.
   `couldn't find obj: '<class>' in generated func map`.
 - Fresh checkout: `cargo build` fails until a `main.py` run has generated
   `generated/` and installed the user build.
-- `pdf_classifier_core/src/test_schema/` is **not committed**, but `main.rs`
-  loads it under `cfg(test)`. Without it, `cargo test` doesn't compile.
+- `pdf_classifier_core/src/generated_pinned/` is a **committed, frozen copy** of
+  the reference schema. `main.rs` swaps it in for `generated/` under `cfg(test)`
+  (`#[path = "generated_pinned/mod.rs"]`), so `cargo test` doesn't depend on
+  which project was built last.
+- `compile_commands.json` (repo root, git-ignored) comes from Ninja configures
+  in `build/clangd/{examples,lib,colordoc}`. The real builds use the Visual
+  Studio generator, which can't export one. Re-run those configures after adding
+  a `.cpp` file.
 - `graphify-out/` is a generated knowledge graph of the repo. Don't edit it by hand.
 - CRLF warnings from git are expected (Windows checkout). Ignore them.
 
@@ -111,7 +117,11 @@ slow, so tell me before starting one. Don't commit unless I ask.
   alignment, 125 columns). User objects subclass `ObjectWith<Capabilities...>`
   (e.g. `ObjectWith<TextExtraction>`, see `pdf_classifier_lib/capability.hpp`)
   and are registered with `DEFINE_OBJECT`. MuPDF resources are owned through
-  `Attached::allocate`, never raw `fz_drop_*`.
+  `Attached::allocate`, never raw `fz_drop_*`. Only Context-bound types may be
+  kept from classify to extract, via `Attached::allocate_kept` →
+  `KeptResource<T>`. Document-bound types (`FzPage`, `FzSTextPage`, display
+  lists) are rebuilt in `extract()` with `allocate`; keeping one is a compile
+  error. Bindings are tagged in `pdf_classifier_lib/codegen/fz_tags.toml`.
 - Rust edition 2024. Cursor moves go through `PageLock`.
 - Commit messages: one plain sentence (`Update func_map tests following refactor`).
   Commits containing Claude-written code start with `[AI-written]` and end with
@@ -423,8 +433,10 @@ the anchor and advances once.
 ## Worker Threads & Thread Pool
 
 Each `WorkerThread` ([`threading/mod.rs`](pdf_classifier_core/src/threading/mod.rs))
-owns an OS thread with its **own** isolated MuPDF `fz_context` + document
-(thread-affine — MuPDF contexts cannot cross threads). Communication is via
+owns an OS thread with its own MuPDF `fz_context` + document. The contexts form
+one **family**: a global master context with real locks (`STORED_MASTER` in
+`ffi.rs`) is cloned per worker and bound to that thread, so clones share the
+master's store and memory limit. Documents stay per worker. Communication is via
 tokio mpsc channels (`CHANNEL_BUFFER_SIZE = 50`) carrying `WorkerJob::Classify`
 / `WorkerJob::Extract`. Default per-context limit is 256 MiB
 (`STANDARD_CTX_MEM_LIMIT`).
@@ -434,9 +446,11 @@ holds `FuturesUnordered` for classify and extract futures and is `poll()`ed
 cooperatively (via `noop_waker_ref`). Two behaviors to know:
 - A **successful classify auto-queues its extraction** — the classify's `Shared`
   payload is stashed in `pending_extract_shared`, keyed by page.
-- Extraction is **worker-affine**: the `Shared` payload holds MuPDF objects tied
-  to the classifying worker's `fz_context`, so the extract job is dispatched
-  back to that same worker; if it is momentarily busy the job is re-queued.
+- Extraction is **not** worker-affine: it goes to whichever worker is free
+  (`pool.rs`, `work_available_worker`). That is safe because a `Shared` payload
+  only keeps Context-bound MuPDF objects (`KeptResource`), which any context in
+  the family may use and drop. Rust treats them as `Send`, not `Sync`: one
+  object is never used by two threads at once.
 
 ## FFI Boundary (Rust ↔ C++)
 
@@ -468,7 +482,10 @@ generates the C ABI functions the func-map dispatches to:
 
 They are `inline`, so the header can be included anywhere (`func_map.h`,
 tests) without duplicate definitions. `page` is always first; both return
-`Result*` (not `void*`).
+`Result*` (not `void*`). Both shims catch `std::exception` (including
+`FzError`, e.g. a page past the end of the document) and return
+`Result::fail`, so no C++ exception reaches Rust. A user's failure reason is
+passed through unchanged, and extract fails cleanly on a null `shared`.
 
 ## Extraction Result Streaming (Rust → Python)
 

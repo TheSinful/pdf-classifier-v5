@@ -20,7 +20,8 @@ target_link_libraries(classifier_intermediary PRIVATE mupdf::mupdf PUBLIC pdf_cl
 
 target_include_directories(classifier_intermediary PRIVATE
     ${CLASSIFIER_INCLUDE_DIR} # provided during build via build.py 
-    ${CMAKE_INSTALL_PREFIX}/include
+    # Not ${CMAKE_INSTALL_PREFIX}/include: it holds the previous install of the lib headers,
+    # which would shadow the source ones. <shared/...> still resolves through pdf_classifier_lib.
 )
 
 target_sources(classifier_intermediary

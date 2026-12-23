@@ -37,10 +37,11 @@ ClassificationResult Chapter::contains_valid_chapter_text() {
     if (!contains_text("Helvetica", entry.font_name))
       continue;
 
-    // 10.4..11.0 font size range
-    bool is_in_lower_bound = std::abs(entry.font_size - CHAPTER_FONT_SIZE_LOWER_BOUND) <= CHAPTER_FONT_SIZE_TOLERANCE;
-    bool is_in_upper_bound = std::abs(entry.font_size - CHAPTER_FONT_SIZE_UPPER_BOUND) <= CHAPTER_FONT_SIZE_TOLERANCE;
-    if (!is_in_lower_bound && !is_in_upper_bound)
+    // 10.4..11.0 font size range, plus the tolerance on each end. Checked as one
+    // range: a size between the two bounds (e.g. 10.7) must not fall through.
+    bool is_in_range = entry.font_size >= CHAPTER_FONT_SIZE_LOWER_BOUND - CHAPTER_FONT_SIZE_TOLERANCE &&
+                       entry.font_size <= CHAPTER_FONT_SIZE_UPPER_BOUND + CHAPTER_FONT_SIZE_TOLERANCE;
+    if (!is_in_range)
       continue;
 
     return ClassificationResult::ok();

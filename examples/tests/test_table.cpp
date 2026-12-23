@@ -22,6 +22,13 @@ static const TableDataCell& base_cell(const TableCellKind& c) {
   return std::visit([](const auto& v) -> const TableDataCell& { return v; }, c);
 }
 
+// DataTable::extract() builds the stext page itself (it is Document-bound, so it
+// cannot be kept from classify); tests calling extract_cells() directly do the same.
+static fz_stext_page* stext_of(Attached& att) {
+  fz_stext_options opts = {};
+  return att.allocate<FzSTextPage>(fz_new_stext_page_from_page, att.raw_page(), &opts);
+}
+
 // Find the first cell in a flat cell list matching (row_num, column).
 static const TableDataCell* find_cell(const std::vector<TableCellKind>& cells, int row, CellColumn col) {
   for (const TableCellKind& c : cells) {
@@ -44,6 +51,7 @@ protected:
     }
     ctx = fz_new_context(NULL, NULL, FZ_STORE_UNLIMITED);
     ASSERT_NE(ctx, nullptr) << "Failed to create MuPDF context";
+    bind_current_context(ctx); // FzOwned frees through the thread's bound context
     fz_try(ctx) {
       fz_register_document_handlers(ctx);
       doc = fz_open_document(ctx, pdf_path.string().c_str());
@@ -59,6 +67,7 @@ protected:
       doc = nullptr;
     }
     if (ctx) {
+      bind_current_context(nullptr);
       fz_drop_context(ctx);
       ctx = nullptr;
     }
@@ -83,7 +92,7 @@ TEST_F(DataTableFixture, TestExtractCellsNonEmpty) {
   try {
     Attached att(ctx, doc, 1235);
     DataTable dt(1235, att);
-    auto cells = dt.extract_cells();
+    auto cells = dt.extract_cells(stext_of(att));
     EXPECT_FALSE(cells.empty()) << "extract_cells() on page 1235 should return at least one cell";
     GTEST_LOG_(INFO) << "Extracted " << cells.size() << " cells from page 1235";
   } catch (const std::exception& e) {
@@ -96,7 +105,7 @@ TEST_F(DataTableFixture, TestExtractCellsCoverAllColumns) {
   try {
     Attached att(ctx, doc, 1235);
     DataTable dt(1235, att);
-    auto cells = dt.extract_cells();
+    auto cells = dt.extract_cells(stext_of(att));
     ASSERT_FALSE(cells.empty());
 
     bool has[8] = {}; // indexed by CellColumn (1-based)
@@ -141,7 +150,7 @@ TEST_F(DataTableFixture, TestExtractCellsDetailedData) {
   try {
     Attached att(ctx, doc, 1248);
     DataTable dt(1248, att);
-    auto cells = dt.extract_cells();
+    auto cells = dt.extract_cells(stext_of(att));
     ASSERT_FALSE(cells.empty()) << "Expected cells on page 1248";
     GTEST_LOG_(INFO) << "Extracted " << cells.size() << " cells from page 1248";
 
@@ -185,7 +194,7 @@ TEST_F(DataTableFixture, TestDumpCellBoundaries) {
 
   Attached att(ctx, doc, dump_page);
   DataTable dt(dump_page, att);
-  auto cells = dt.extract_cells();
+  auto cells = dt.extract_cells(stext_of(att));
   ASSERT_FALSE(cells.empty()) << "No cells found on page " << dump_page;
 
   std::ofstream out(output_path);

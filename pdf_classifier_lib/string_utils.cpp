@@ -1,5 +1,5 @@
 #include "string_utils.hpp"
-#include "wrappers.hpp"
+#include "generated/fz_wrappers.hpp"
 
 #include <algorithm>
 #include <format>
@@ -58,8 +58,13 @@ std::vector<PdfText> extract_text(fz_context *ctx, fz_page *page, uint32_t page_
                 std::string text_run;
                 text_run.reserve(i - start);
 
+                // Characters are Unicode code points; encode them as UTF-8 so
+                // anything past ASCII (e.g. a middle dot) stays valid text.
                 for (size_t j = start; j < i; ++j)
-                    text_run += static_cast<char>(line_chars[j]->c);
+                {
+                    char utf8[FZ_UTFMAX];
+                    text_run.append(utf8, fz_runetochar(utf8, line_chars[j]->c));
+                }
 
                 PdfText entry;
                 entry.text = std::move(text_run);

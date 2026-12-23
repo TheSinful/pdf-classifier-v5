@@ -27,11 +27,11 @@ DataTable::DataTable(int page, Attached& att) : ObjectWith(page, att) {
   page_bounds = fz_bound_page(att.raw_ctx(), att.raw_page());
   calc_page_scope();
 
-  pixmap = FzPixmap::make(att.raw_ctx(), fz_new_pixmap_from_page, att.raw_page(), fz_scale(PIXMAP_SCALE, PIXMAP_SCALE),
-                          fz_device_rgb(att.raw_ctx()), 0);
+  // pixmap = FzPixmap::make(att.raw_ctx(), fz_new_pixmap_from_page, att.raw_page(), fz_scale(PIXMAP_SCALE, PIXMAP_SCALE),
+  //                      fz_device_rgb(att.raw_ctx()), 0);
 
-  fz_stext_options opts = {};
-  stext = FzSTextPage::make(att.raw_ctx(), fz_new_stext_page_from_page, att.raw_page(), &opts);
+  pixmap = att.allocate_kept<FzPixmap>(fz_new_pixmap_from_page, att.raw_page(), fz_scale(PIXMAP_SCALE, PIXMAP_SCALE),
+                                       fz_device_rgb(att.raw_ctx()), 0);
   samples = fz_pixmap_samples(att.raw_ctx(), pixmap.get());
   width = fz_pixmap_width(att.raw_ctx(), pixmap.get());
   height = fz_pixmap_height(att.raw_ctx(), pixmap.get());
@@ -90,7 +90,6 @@ TableDataKeyCell DataTable::parse_key_column(const std::string& text, TableDataC
   // Parse patterns like "1", "NI2", "3", etc.
   std::regex key_pattern(R"(^(N[Il])?(\d+)$)");
   std::smatch matches;
-
   if (std::regex_match(cleaned_text, matches, key_pattern)) {
     try {
       // Extract the number part (group 2)
@@ -108,6 +107,7 @@ TableDataKeyCell DataTable::parse_key_column(const std::string& text, TableDataC
   } else {
     std::regex number_only(R"(\d+)");
     std::smatch number_match;
+
     if (std::regex_search(cleaned_text, number_match, number_only)) {
       try {
         key_cell.key = std::stoi(number_match[0].str());
@@ -140,7 +140,7 @@ TableDataCountCell DataTable::parse_count_column(const std::string& text, TableD
   return count_cell;
 }
 
-std::vector<TableCellKind> DataTable::extract_cells() {
+std::vector<TableCellKind> DataTable::extract_cells(const fz_stext_page* raw_page) {
   calc_column_boundaries();
   if (column_boundaries.empty()) {
     throw std::runtime_error("no column boundaries detected — page likely lacks expected table structure");
@@ -160,7 +160,7 @@ std::vector<TableCellKind> DataTable::extract_cells() {
 
   for (auto& item : cells) {
     TableDataCell cell = std::move(item);
-    std::string text = extract_text_from_cell(cell);
+    std::string text = extract_text_from_cell(cell, raw_page);
     CellColumn column = static_cast<CellColumn>(cell.column);
 
     switch (column) {
@@ -200,9 +200,8 @@ std::string DataTable::remove_first_and_last_whitespace(std::string& extracted_t
   return extracted_text;
 }
 
-std::string DataTable::extract_text_from_cell(const TableDataCell& cell) const {
+std::string DataTable::extract_text_from_cell(const TableDataCell& cell, const fz_stext_page* raw_page) const {
   std::string result;
-  const fz_stext_page* raw_page = stext.get();
   for (fz_stext_block* block = raw_page->first_block; block; block = block->next) {
     if (block->type != FZ_STEXT_BLOCK_TEXT)
       continue;
@@ -218,8 +217,9 @@ std::string DataTable::extract_text_from_cell(const TableDataCell& cell) const {
         float cx = (char_bbox.x0 + char_bbox.x1) * 0.5f;
         float cy = (char_bbox.y0 + char_bbox.y1) * 0.5f;
         if (cx >= cell.boundary.x0 && cx <= cell.boundary.x1 && cy >= cell.boundary.y0 && cy <= cell.boundary.y1) {
-          if (ch->c >= 32) { // Printable character
-            lineText += static_cast<char>(ch->c);
+          if (ch->c >= 32) { // Printable character, encoded as UTF-8 so the JSON payload stays valid
+            char utf8[FZ_UTFMAX];
+            lineText.append(utf8, fz_runetochar(utf8, ch->c));
           }
           hasCharsInBox = true;
         }
@@ -262,6 +262,7 @@ fz_rect DataTable::scale_rect(fz_rect original, float factor) {
 }
 
 void DataTable::calc_column_boundaries() {
+  column_boundaries.clear(); // runs in classify and again in extract_cells
   std::vector<int> vertical_seperators = calc_column_seperators(scale_rect(page_scoped_bounds, 2.0));
 
   for (size_t i = 0; i < COLUMN_IDENTIFIERS.size() && i + 1 < vertical_seperators.size(); ++i) {
@@ -483,13 +484,22 @@ bool DataTable::is_white_pixel(unsigned char* pixel) {
 ClassificationResult DataTable::classify(Attached& att) {
   UNWRAP(this->valid_page_bounds());
 
+  // Column detection only scans the pixmap the constructor already rendered. It
+  // finds columns on every datatable and on almost no other page, so a wrong
+  // datatable guess fails here instead of passing and failing in extract.
+  calc_column_boundaries();
+  if (column_boundaries.empty())
+    return ClassificationResult::fail("no column boundaries detected, page lacks table structure");
+
   return ClassificationResult::ok();
 }
 
 ExtractionResult DataTable::extract(Attached& att) {
 
   try {
-    std::vector<TableCellKind> cells = extract_cells();
+    fz_stext_options opts = {};
+    fz_stext_page* raw_page = att.allocate<FzSTextPage>(fz_new_stext_page_from_page, att.raw_page(), &opts);
+    std::vector<TableCellKind> cells = extract_cells(raw_page);
     nlohmann::json j = nlohmann::json{{"table_data", cells}};
 
     return ExtractionResult::ok(j);
@@ -502,5 +512,3 @@ ClassificationResult DataTable::evaluate_capability_failures(const std::vector<C
   return ClassificationResult::fail(
       std::format("amalgamated page: {}, should be table but text extraction failed.", failures.front().reason));
 }
-
-
