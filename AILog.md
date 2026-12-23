@@ -16,6 +16,13 @@ Newest entries first. Format:
 
 ---
 
+## 2026-12-21: Ground truth fixes for OCR-garbled tables and a displaced record-of-mods page
+- Files: `tools/visualizer/build_groundtruth.py`, `tools/visualizer/static/groundtruth.js` (regenerated)
+- What: a datatable is recognised by "stock" alone, since OCR garbles "DMC" (pages 135, 457, 1277 were marked
+  diagram). An uppercase "RECORD OF MODIFICATIONS" page is "unknown" wherever it falls (791, after an extra blank
+  page). Regenerated: exactly those 4 pages changed.
+- Why: tooling (goal 1: an accurate score)
+
 ## 2026-12-21: Diagram accepts garbled captions and the illustration reference
 - Files: `examples/{diagram.hpp,diagram.cpp}`, `examples/tests/test_page_regressions.cpp`
 - What: the figure regex also matches "F1g", "f\9" and "F. N", and after a number skips up to two letterless

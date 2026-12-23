@@ -10,12 +10,15 @@ Derives a per-page class map for data/large_test_doc.pdf by combining:
      position pages on its own), and
   2. the PDF's own text signatures, which position every page:
        - anchor pages carry a standalone uppercase "CHAPTER x-y[-z]" heading
-       - datatable pages carry the parts-table header ("DMC" + "... stock")
+       - datatable pages carry the parts-table header ("DMC ... NATO stock");
+         OCR garbles "DMC" (OMC, D.MC, Q.,C) but "stock" survives on every one
        - diagram pages carry a "Fig N:" caption (often OCR-mangled, so any
          page that is neither an anchor, a chapter blank, nor a table is a
          diagram — validated: every such page sits in a diagram slot)
        - the page after a chapter anchor is the blank/record-of-mods page
-         (class "unknown", mirroring the BlankAfter override)
+         (class "unknown", mirroring the BlankAfter override); a record-of-mods
+         page is "unknown" wherever it falls, since an extra blank page can
+         push it one page further (chapter 2-12: 789 chapter, 790 blank, 791)
 
 The detected anchor sequence is aligned to the export sequence (tolerating
 OCR-mangled numbers) and the run aborts if any export anchor cannot be
@@ -51,6 +54,9 @@ ANCHOR_LINE_RE = re.compile(r"^\s*CHAPTER\s+(\d+(?:\s*-\s*\d+){1,2})\s*$", re.MU
 ANCHOR_LOOSE_RE = re.compile(r"CHAPTER\s*(\d+(?:\s*-\s*\d+){1,2})")
 PAGE1_RE = re.compile(r"PAGE\s*1(?!\d)")
 FIG_CAPTION_RE = re.compile(r"FIG\s*\d+\s*:", re.IGNORECASE)
+# the record-of-mods page heading; case-sensitive, because chapter contents pages
+# list "Record of modifications" in mixed case
+RECORD_OF_MODS_RE = re.compile(r"RECORD\s+OF\s+MODIFICATIONS")
 
 
 def export_anchor_sequence():
@@ -90,8 +96,10 @@ def detect_anchors(texts):
 
 
 def is_table_page(text):
-    up = text.upper()
-    return "DMC" in up and "STOCK" in up
+    # "stock" from the "NATO stock" column header: present on every datatable,
+    # absent from every diagram. One chapter page also has it, but anchors are
+    # classified before this check runs.
+    return "STOCK" in text.upper()
 
 
 def align(detected, expected):
@@ -183,6 +191,8 @@ def main():
             pages[p] = {"c": kind, "n": num}
         elif (p - 1) in anchors and anchors[p - 1][0] == "chapter":
             pages[p] = {"c": "unknown"}  # blank / record-of-mods after a chapter
+        elif RECORD_OF_MODS_RE.search(texts[p]):
+            pages[p] = {"c": "unknown"}  # record-of-mods pushed back by an extra blank page
         elif is_table_page(texts[p]):
             pages[p] = {"c": "datatable"}
         else:
