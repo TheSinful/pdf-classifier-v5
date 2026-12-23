@@ -61,22 +61,19 @@ impl KnownObjectList {
 
         tracing::trace!("built candidate list with {} objects", vec.len());
 
-        Self { 0: vec }
+        Self(vec)
     }
 
     pub fn from_vec(vec: Vec<KnownObject>) -> Self {
         tracing::trace!("built candidate list with {} objects", vec.len());
 
-        Self { 0: vec }
+        Self(vec)
     }
 
-    pub fn filter_out(self, guaranteed_not_to_be: &Vec<KnownObject>) -> Self {
-        let mut set: HashSet<_> = self.0.into_iter().collect();
-        set.retain(|x| !guaranteed_not_to_be.contains(x));
-
-        Self {
-            0: set.into_iter().collect(),
-        }
+    pub fn filter_out(mut self, guaranteed_not_to_be: &Vec<KnownObject>) -> Self {
+        self.0.retain(|x| !guaranteed_not_to_be.contains(x));
+        
+        self   
     }
 
     fn filter_out_failed(mut self, ctx: &Context, page: &Page) -> Self {

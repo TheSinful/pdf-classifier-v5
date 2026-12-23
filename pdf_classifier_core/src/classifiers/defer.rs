@@ -76,7 +76,7 @@ impl DeferralClassifier {
                 self.spawn_worker();
             }
 
-            if self.current_page().0 >= self.base.ctx.end_page.0 {
+            if self.current_page().0 > self.base.ctx.end_page.0 {
                 error!("no anchor found prior to reaching document end");
                 return Ok(DeferralExitCase::NoAnchorFound(self.base));
             }

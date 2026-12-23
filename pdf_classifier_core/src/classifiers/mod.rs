@@ -204,7 +204,7 @@ impl Classifier {
             let _guard = span.enter();
 
             let mut state = std::mem::replace(&mut self.state, ClassifierState::Transition);
-            if state.current_page().0 >= self.end_page.0 {
+            if state.current_page().0 > self.end_page.0 {
                 let classifier = state.committed();
                 self.drain_pool(classifier);
 
