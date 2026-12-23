@@ -16,6 +16,15 @@ Newest entries first. Format:
 
 ---
 
+## 2026-12-21: Diagram accepts garbled captions and the illustration reference
+- Files: `examples/{diagram.hpp,diagram.cpp}`, `examples/tests/test_page_regressions.cpp`
+- What: the figure regex also matches "F1g", "f\9" and "F. N", and after a number skips up to two letterless
+  lines to the caption. A second signal, the "C267/…" illustration reference, is enough on its own. The extract
+  payload gains `drawing_ref` (null when absent); caption defaults to "". 4 regression tests. Page sweep: 25 more
+  real diagrams accepted, no other page changed.
+- Choices (both signals, C267-specific reference, the payload field) were mine; the code is Claude's.
+- Why: deadline (goal 1)
+
 ## 2026-11-26: Example objects fixed against the page sweep
 - Files: `pdf_classifier_lib/string_utils.cpp`, `examples/{table.cpp,table.hpp,diagram.cpp,diagram.hpp,chapter.cpp,
   subchapter.cpp,subchapter.hpp}`, `examples/tests/test_page_regressions.cpp` (new), `examples/tests/test_diagram.cpp`

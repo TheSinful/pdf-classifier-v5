@@ -102,6 +102,60 @@ TEST_F(PageRegressionFixture, DiagramNoLongerNeedsChapterText) { EXPECT_EQ(class
 // Datatables label their key column with a bare "Fig N", which must not count as a caption.
 TEST_F(PageRegressionFixture, DiagramRejectsDatatableFigLabel) { EXPECT_NE(classify_reason<Diagram>(47), ""); }
 
+// OCR misread "Fig" itself, or pushed the caption past a line holding only a digit.
+// These pages were decided UNKNOWN; each case checks the caption that is read now.
+TEST_F(PageRegressionFixture, DiagramAcceptsGarbledFigWord) {
+  struct Case {
+    int page;
+    int fig_num;
+    const char* caption_part;
+  };
+  for (Case c : {Case{169, 3, "Extension"} /* "F.\n3· Extension cas" */,
+                 Case{560, 7, "rear ventilation"} /* "Fig\n7·\n0\ny, rear ventilation" */,
+                 Case{894, 4, "veh"} /* "f\9\n4: W\ndoW, veh\cu\ar" */}) {
+    Attached att(ctx, doc, c.page);
+    Diagram d(c.page, att);
+    ClassificationResult res = classify_like_engine(d, att);
+    ASSERT_TRUE(res.is_ok()) << "page " << c.page << ": " << res.failure();
+    EXPECT_EQ(d.fig_num, c.fig_num) << "page " << c.page;
+    EXPECT_NE(d.caption.find(c.caption_part), std::string::npos) << "page " << c.page << ": " << d.caption;
+  }
+}
+
+// Page 1130's caption is unreadable ("f:•\ntg\n6·"); only the illustration
+// reference, with its slash read as "1", identifies it.
+TEST_F(PageRegressionFixture, DiagramAcceptsDrawingReferenceAlone) {
+  Attached att(ctx, doc, 1130);
+  Diagram d(1130, att);
+  ClassificationResult res = classify_like_engine(d, att);
+  ASSERT_TRUE(res.is_ok()) << res.failure();
+  EXPECT_EQ(d.drawing_ref, "C2671344");
+  EXPECT_EQ(d.fig_num, 0);
+  EXPECT_EQ(d.caption, "");
+}
+
+TEST_F(PageRegressionFixture, DiagramExtractIncludesDrawingRef) {
+  std::unique_ptr<Diagram> d;
+  {
+    Attached att(ctx, doc, 169);
+    d = std::make_unique<Diagram>(169, att);
+    ASSERT_TRUE(classify_like_engine(*d, att).is_ok());
+  }
+  Attached att(ctx, doc, 169);
+  ExtractionResult res = d->extract(att);
+  ASSERT_TRUE(res.is_ok()) << res.failure();
+  nlohmann::json payload = nlohmann::json::parse(res.data());
+  EXPECT_EQ(payload["drawing_ref"], "C267/43");
+  EXPECT_EQ(payload["fig_num"], 3);
+}
+
+// Datatable labels the looser figure-word matching must still reject:
+// "Fig.8\nDMC" (no caption after the number) and "F.ront" ("F." with no number).
+TEST_F(PageRegressionFixture, DiagramRejectsLooseFigLookalikes) {
+  for (int page : {563, 1176})
+    EXPECT_NE(classify_reason<Diagram>(page), "") << "page " << page;
+}
+
 // DataTable's classify used to pass any page of the right height.
 TEST_F(PageRegressionFixture, DataTableRejectsNonTablePages) {
   for (int page : {50 /* diagram */, 52 /* subchapter */, 44 /* chapter */})
